@@ -10,6 +10,8 @@
 name: PyHC Actions
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   schedule:
@@ -47,3 +49,17 @@ jobs:
         persist-credentials: false
     - name: Check PyHC Environment Compatibility
       uses: heliophysicsPy/pyhc-actions/pyhc-env-compat@v1.2.0
+
+  notify-failure:
+    needs: [phep3-compliance, pyhc-env-compat]
+    if: >-
+      always() &&
+      (needs.phep3-compliance.result == 'failure' || needs.pyhc-env-compat.result == 'failure') &&
+      github.event_name == 'schedule' &&
+      github.repository == 'PlasmaPy/PlasmaPy' &&
+      github.ref == 'refs/heads/main'
+    permissions:
+      issues: write
+    uses: $/.github/workflows/notify-scheduled-failure.yml
+    with:
+      workflow-name: PyHC Actions

@@ -1,0 +1,60 @@
+name: Notify on scheduled failure
+
+on:
+  workflow_call:
+    inputs:
+      workflow-name:
+        description: Name of the scheduled workflow that failed
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: notify-scheduled-failure-${{ inputs.workflow-name }}
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    name: Open or update failure issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+
+    steps:
+    - name: Create or update issue for failed scheduled workflow
+      env:
+        GH_TOKEN: ${{ github.token }}
+        REPO: ${{ github.repository }}
+        WORKFLOW_NAME: ${{ inputs.workflow-name }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        HEAD_BRANCH: ${{ github.ref_name }}
+        HEAD_SHA: ${{ github.sha }}
+      run: |
+        set -euo pipefail
+
+        title="Scheduled workflow failed: ${WORKFLOW_NAME}"
+        short_sha="${HEAD_SHA:0:7}"
+        timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+
+        existing_issue="$(
+          gh api --paginate "repos/${REPO}/issues?state=open&labels=CI&per_page=100" \
+            | jq -r -s --arg title "$title" '(add // []) | map(select(.pull_request == null and .title == $title)) | .[0].number // empty'
+        )"
+
+        if [[ -n "$existing_issue" ]]; then
+          body="The scheduled **${WORKFLOW_NAME}** workflow failed again on \`${HEAD_BRANCH}\` (\`${short_sha}\`) at ${timestamp}.
+
+        - Workflow run: ${RUN_URL}"
+          gh issue comment "$existing_issue" --repo "$REPO" --body "$body"
+        else
+          body="The scheduled **${WORKFLOW_NAME}** workflow failed on \`${HEAD_BRANCH}\` (\`${short_sha}\`) at ${timestamp}.
+
+        - Workflow run: ${RUN_URL}"
+          gh issue create \
+            --repo "$REPO" \
+            --title "$title" \
+            --label CI \
+            --body "$body"
+        fi
